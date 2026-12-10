@@ -1,0 +1,5 @@
+jdk:
+  - openjdk11
+before_install:
+  - yes | sdkmanager "ndk;21.0.6113669" "platforms;android-29" >/dev/null 2>&1
+  - echo "ndk.dir=$ANDROID_HOME/ndk/21.0.6113669" >> local.properties
