@@ -1,5 +1,9 @@
 jdk:
   - openjdk11
 before_install:
-  - yes | sdkmanager "ndk;21.0.6113669" "platforms;android-29" >/dev/null 2>&1
-  - echo "ndk.dir=$ANDROID_HOME/ndk/21.0.6113669" >> local.properties
+  - echo "HOME=$HOME PWD=$(pwd)" && ls -la
+  - which sdkmanager || find /home/jitpack -maxdepth 4 -name sdkmanager 2>/dev/null
+  - yes | sdkmanager --sdk_root=/home/jitpack/.android "ndk;21.0.6113669" "platforms;android-29"
+  - ls /home/jitpack/.android/ndk || true
+  - printf 'ndk.dir=/home/jitpack/.android/ndk/21.0.6113669\n' > /home/jitpack/build/local.properties
+  - cat /home/jitpack/build/local.properties
