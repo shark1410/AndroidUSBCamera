@@ -36,6 +36,7 @@ class CameraRequest private constructor() {
     var defaultRotateType: RotateType = RotateType.ANGLE_0
     var audioSource: AudioSource = AudioSource.SOURCE_AUTO
     var previewFormat: PreviewFormat = PreviewFormat.FORMAT_MJPEG
+    var previewBandwidth: Float = 1.0f
 
     @kotlin.Deprecated("Deprecated since version 3.3.0")
     var cameraId: String = ""
@@ -185,6 +186,19 @@ class CameraRequest private constructor() {
          */
         fun setPreviewFormat(format: PreviewFormat): Builder {
             mRequest.previewFormat = format
+            return this
+        }
+
+        /**
+         * Set USB bandwidth factor (0..1] for the UVC isochronous stream.
+         * Lower values select a smaller alt-setting payload: frames arrive
+         * complete on bandwidth-constrained hosts, at a reduced frame rate.
+         *
+         * @param bandwidth bandwidth factor, default is 1.0 (full)
+         * @return see [Builder]
+         */
+        fun setPreviewBandwidth(bandwidth: Float): Builder {
+            mRequest.previewBandwidth = bandwidth.coerceIn(0.1f, 1.0f)
             return this
         }
 

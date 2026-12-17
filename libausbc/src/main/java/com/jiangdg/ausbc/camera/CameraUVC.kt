@@ -157,7 +157,7 @@ class CameraUVC(ctx: Context, device: UsbDevice) : MultiCameraClient.ICamera(ctx
                 MIN_FS,
                 MAX_FPS,
                 previewFormat,
-                UVCCamera.DEFAULT_BANDWIDTH
+                request.previewBandwidth
             )
         } catch (e: Exception) {
             try {
@@ -182,7 +182,7 @@ class CameraUVC(ctx: Context, device: UsbDevice) : MultiCameraClient.ICamera(ctx
                     } else {
                         UVCCamera.FRAME_FORMAT_YUYV
                     },
-                    UVCCamera.DEFAULT_BANDWIDTH
+                    request.previewBandwidth
                 )
             } catch (e: Exception) {
                 closeCamera()

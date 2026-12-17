@@ -144,7 +144,7 @@ class CameraUvcStrategy(ctx: Context) : ICameraStrategy(ctx) {
                     MIN_FS,
                     MAX_FS,
                     UVCCamera.FRAME_FORMAT_MJPEG,
-                    UVCCamera.DEFAULT_BANDWIDTH
+                    request.previewBandwidth
                 )
             } catch (e: Exception) {
                 try {
@@ -160,7 +160,7 @@ class CameraUvcStrategy(ctx: Context) : ICameraStrategy(ctx) {
                         MIN_FS,
                         MAX_FS,
                         UVCCamera.FRAME_FORMAT_YUYV,
-                        UVCCamera.DEFAULT_BANDWIDTH
+                        request.previewBandwidth
                     )
                 } catch (e: Exception) {
                     postCameraStatus(CameraStatus(CameraStatus.ERROR, "setPreviewSize failed, err = ${e.localizedMessage}"))
