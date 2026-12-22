@@ -418,6 +418,16 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 	int i;
 	uvc_frame_desc_t *frame;
 
+	/* ROTG01 (ARKMICRO 18ec) lists 60 fps first, but its isochronous budget only
+	 * carries ~30 fps of real (poorly compressing) MJPEG payload: cap the rate so
+	 * frames arrive complete instead of truncated. */
+	struct libusb_device_descriptor usb_desc;
+	int fps_cap = max_fps;
+	if (libusb_get_device_descriptor(devh->dev->usb_dev, &usb_desc) == 0
+		&& usb_desc.idVendor == 0x18ec && fps_cap > 30) {
+		fps_cap = 30;
+	}
+
 	ctrl->bInterfaceNumber = stream_if->bInterfaceNumber;
 	uvc_error_t result = uvc_claim_if(devh, ctrl->bInterfaceNumber);
 	if (UNLIKELY(result)) {
@@ -471,7 +481,7 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 				if (UNLIKELY(!(*interval))) continue;
 				uint32_t it = 10000000 / *interval;
 				LOGV("it:%d", it);
-				if ((it >= (uint32_t) min_fps) && (it <= (uint32_t) max_fps)) {
+				if ((it >= (uint32_t) min_fps) && (it <= (uint32_t) fps_cap)) {
 					ctrl->bmHint = (1 << 0); /* don't negotiate interval */
 					ctrl->bFormatIndex = format->bFormatIndex;
 					ctrl->bFrameIndex = frame->bFrameIndex;
@@ -482,7 +492,7 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 			}
 		} else {
 			int32_t fps;
-			for (fps = max_fps; fps >= min_fps; fps--) {
+			for (fps = fps_cap; fps >= min_fps; fps--) {
 				if (UNLIKELY(!fps)) continue;
 				uint32_t interval_100ns = 10000000 / fps;
 				uint32_t interval_offset = interval_100ns - frame->dwMinFrameInterval;
@@ -1467,6 +1477,24 @@ uvc_error_t uvc_stream_start_bandwidth(uvc_stream_handle_t *strmh,
 		} else {
 			config_bytes_per_packet = strmh->cur_ctrl.dwMaxPayloadTransferSize;
 		}
+		/* Buggy firmware (ROTG01/ARKMICRO) understates dwMaxPayloadTransferSize in
+		 * PROBE/COMMIT, so the altsetting chosen from it truncates every frame.
+		 * Size the payload from the worst-case frame bytes at the negotiated rate
+		 * (bytes per 125us microframe) with 25% headroom, whichever is larger. */
+		struct libusb_device_descriptor payload_desc;
+		if (ctrl->dwFrameInterval
+			&& libusb_get_device_descriptor(strmh->devh->dev->usb_dev, &payload_desc) == 0
+			&& payload_desc.idVendor == 0x18ec) {
+			size_t required_bytes_per_packet = (size_t)((uint64_t)frame_desc->dwMaxVideoFrameBufferSize
+				* 1250 / ctrl->dwFrameInterval * 5 / 4);
+			if (required_bytes_per_packet > config_bytes_per_packet) {
+				config_bytes_per_packet = required_bytes_per_packet;
+			}
+		}
+		LOGI("stream payload: commit=%u required_config=%u frame=%u interval=%u",
+			(unsigned)strmh->cur_ctrl.dwMaxPayloadTransferSize,
+			(unsigned)config_bytes_per_packet,
+			(unsigned)dwMaxVideoFrameSize, (unsigned)ctrl->dwFrameInterval);
 //#if !defined(__LP64__)
 //		LOGI("config_bytes_per_packet=%d", config_bytes_per_packet);
 //#else
@@ -1543,6 +1571,8 @@ uvc_error_t uvc_stream_start_bandwidth(uvc_stream_handle_t *strmh,
 
 		/* Select the altsetting */
 		MARK("Select the altsetting");
+		LOGI("altsetting=%d ep_bytes_per_packet=%u",
+			altsetting->bAlternateSetting, (unsigned)endpoint_bytes_per_packet);
 		ret = libusb_set_interface_alt_setting(strmh->devh->usb_devh,
 				altsetting->bInterfaceNumber, altsetting->bAlternateSetting);
 		if (UNLIKELY(ret != UVC_SUCCESS)) {
