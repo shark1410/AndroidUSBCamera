@@ -423,9 +423,30 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 	 * frames arrive complete instead of truncated. */
 	struct libusb_device_descriptor usb_desc;
 	int fps_cap = max_fps;
+	size_t max_mult1_packet = 0;
 	if (libusb_get_device_descriptor(devh->dev->usb_dev, &usb_desc) == 0
-		&& usb_desc.idVendor == 0x18ec && fps_cap > 30) {
-		fps_cap = 30;
+		&& usb_desc.idVendor == 0x18ec) {
+		if (fps_cap > 30) {
+			fps_cap = 30;
+		}
+		/* High-bandwidth isoc (mult>1) drops data on some Android hosts (MediaTek):
+		 * bound the frame rate so the payload fits the largest mult=1 altsetting. */
+		const struct libusb_interface *iface =
+			&devh->info->config->interface[stream_if->bInterfaceNumber];
+		int a, e;
+		for (a = 0; a < iface->num_altsetting; a++) {
+			const struct libusb_interface_descriptor *alt = &iface->altsetting[a];
+			for (e = 0; e < alt->bNumEndpoints; e++) {
+				const struct libusb_endpoint_descriptor *ep = &alt->endpoint[e];
+				if (ep->bEndpointAddress == stream_if->bEndpointAddress
+					&& ((ep->wMaxPacketSize >> 11) & 3) == 0) {
+					size_t sz = ep->wMaxPacketSize & 0x7ff;
+					if (sz > max_mult1_packet) {
+						max_mult1_packet = sz;
+					}
+				}
+			}
+		}
 	}
 
 	ctrl->bInterfaceNumber = stream_if->bInterfaceNumber;
@@ -482,6 +503,11 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 				uint32_t it = 10000000 / *interval;
 				LOGV("it:%d", it);
 				if ((it >= (uint32_t) min_fps) && (it <= (uint32_t) fps_cap)) {
+					if (max_mult1_packet && frame->dwMaxVideoFrameBufferSize) {
+						uint64_t need = (uint64_t)frame->dwMaxVideoFrameBufferSize
+							* 1250 / *interval * 5 / 4;
+						if (need > max_mult1_packet) continue;
+					}
 					ctrl->bmHint = (1 << 0); /* don't negotiate interval */
 					ctrl->bFormatIndex = format->bFormatIndex;
 					ctrl->bFrameIndex = frame->bFrameIndex;
@@ -501,6 +527,11 @@ static uvc_error_t _uvc_get_stream_ctrl_format(uvc_device_handle_t *devh,
 					&& interval_100ns <= frame->dwMaxFrameInterval
 					&& !(interval_offset
 						&& (interval_offset % frame->dwFrameIntervalStep) ) ) {
+					if (max_mult1_packet && frame->dwMaxVideoFrameBufferSize) {
+						uint64_t need = (uint64_t)frame->dwMaxVideoFrameBufferSize
+							* 1250 / interval_100ns * 5 / 4;
+						if (need > max_mult1_packet) continue;
+					}
 					ctrl->bmHint = (1 << 0); /* don't negotiate interval */
 					ctrl->bFormatIndex = format->bFormatIndex;
 					ctrl->bFrameIndex = frame->bFrameIndex;
