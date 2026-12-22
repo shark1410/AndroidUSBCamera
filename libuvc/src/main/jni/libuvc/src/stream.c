@@ -1511,16 +1511,14 @@ uvc_error_t uvc_stream_start_bandwidth(uvc_stream_handle_t *strmh,
 		/* Buggy firmware (ROTG01/ARKMICRO) understates dwMaxPayloadTransferSize in
 		 * PROBE/COMMIT, so the altsetting chosen from it truncates every frame.
 		 * Size the payload from the worst-case frame bytes at the negotiated rate
-		 * (bytes per 125us microframe) with 25% headroom, whichever is larger. */
+		 * (bytes per 125us microframe); prepare_preview already bounded the rate
+		 * so this fits a mult=1 altsetting scaled by the bandwidth factor. */
 		struct libusb_device_descriptor payload_desc;
 		if (ctrl->dwFrameInterval
 			&& libusb_get_device_descriptor(strmh->devh->dev->usb_dev, &payload_desc) == 0
 			&& payload_desc.idVendor == 0x18ec) {
-			size_t required_bytes_per_packet = (size_t)((uint64_t)frame_desc->dwMaxVideoFrameBufferSize
+			config_bytes_per_packet = (size_t)((uint64_t)frame_desc->dwMaxVideoFrameBufferSize
 				* 1250 / ctrl->dwFrameInterval * 5 / 4);
-			if (required_bytes_per_packet > config_bytes_per_packet) {
-				config_bytes_per_packet = required_bytes_per_packet;
-			}
 		}
 		LOGI("stream payload: commit=%u required_config=%u frame=%u interval=%u",
 			(unsigned)strmh->cur_ctrl.dwMaxPayloadTransferSize,

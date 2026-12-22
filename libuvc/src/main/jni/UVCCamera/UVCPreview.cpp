@@ -517,6 +517,57 @@ int UVCPreview::prepare_preview(uvc_stream_ctrl_t *ctrl) {
 			frameWidth = requestWidth;
 			frameHeight = requestHeight;
 		}
+		/* ROTG01 (ARKMICRO 18ec): high-bandwidth isoc (mult>1) drops data on some
+		 * Android hosts (MediaTek). Bound the payload to the largest mult=1
+		 * altsetting scaled by the bandwidth factor, lowering fps until the
+		 * worst-case frame fits, then re-probe so COMMIT uses the new interval. */
+		{
+			struct libusb_device_descriptor dd;
+			if (frame_desc && libusb_get_device_descriptor(mDeviceHandle->dev->usb_dev, &dd) == 0
+				&& dd.idVendor == 0x18ec) {
+				uvc_streaming_interface_t *sif;
+				uint8_t epaddr = 0;
+				DL_FOREACH(mDeviceHandle->info->stream_ifs, sif) {
+					if (sif->bInterfaceNumber == ctrl->bInterfaceNumber) {
+						epaddr = sif->bEndpointAddress;
+						break;
+					}
+				}
+				size_t max1 = 0;
+				const struct libusb_interface *iface =
+					&mDeviceHandle->info->config->interface[ctrl->bInterfaceNumber];
+				for (int a = 0; a < iface->num_altsetting; a++) {
+					const struct libusb_interface_descriptor *alt = &iface->altsetting[a];
+					for (int e = 0; e < alt->bNumEndpoints; e++) {
+						const struct libusb_endpoint_descriptor *ep = &alt->endpoint[e];
+						if (ep->bEndpointAddress == epaddr && ((ep->wMaxPacketSize >> 11) & 3) == 0) {
+							size_t sz = ep->wMaxPacketSize & 0x7ff;
+							if (sz > max1) max1 = sz;
+						}
+					}
+				}
+				if (max1 && ctrl->dwFrameInterval) {
+					float f = (requestBandwidth > 0 && requestBandwidth <= 1) ? requestBandwidth : 1;
+					size_t budget = (size_t)(max1 * f);
+					uint64_t need = (uint64_t)frame_desc->dwMaxVideoFrameBufferSize
+						* 1250 / ctrl->dwFrameInterval * 5 / 4;
+					if (need > budget && frame_desc->intervals) {
+						for (uint32_t *iv = frame_desc->intervals; *iv; iv++) {
+							uint64_t n = (uint64_t)frame_desc->dwMaxVideoFrameBufferSize
+								* 1250 / *iv * 5 / 4;
+							if (n <= budget) {
+								ctrl->dwFrameInterval = *iv;
+								need = n;
+								break;
+							}
+						}
+					}
+					LOGI("arkmicro budget=%u need=%u interval=%u",
+						(unsigned)budget, (unsigned)need, (unsigned)ctrl->dwFrameInterval);
+					uvc_probe_stream_ctrl(mDeviceHandle, ctrl);
+				}
+			}
+		}
 		frameMode = requestMode;
 		frameBytes = frameWidth * frameHeight * (!requestMode ? 2 : 4);
 		previewBytes = frameWidth * frameHeight * PREVIEW_PIXEL_BYTES;
